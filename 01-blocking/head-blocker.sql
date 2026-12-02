@@ -13,6 +13,8 @@
     Works:  SQL Server 2016 and later, Azure SQL Managed Instance
 */
 SET NOCOUNT ON;
+SET QUOTED_IDENTIFIER ON;   -- sqlcmd turns this off; XML methods need it
+SET ANSI_NULLS ON;
 SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;
 
 DROP TABLE IF EXISTS #sessions, #chain;
