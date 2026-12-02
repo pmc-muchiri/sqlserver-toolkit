@@ -27,6 +27,35 @@ Each folder has its own script, a README explaining how it works and how to read
 - `VIEW SERVER STATE` permission (`VIEW SERVER PERFORMANCE STATE` on SQL Server 2022)
 - `sqlcmd`, SSMS or Azure Data Studio to run the T-SQL; PowerShell 5.1 or 7 for the demos and server checks
 
+## Getting started
+
+There's nothing to install: these are plain `.sql` and `.ps1` files.
+
+**1. Get the files**
+
+```powershell
+git clone https://github.com/pmc-muchiri/sqlserver-toolkit.git
+```
+
+Or on GitHub: **Code → Download ZIP**, then unzip.
+
+**2. Run a T-SQL script**: open it in SSMS or Azure Data Studio, connect to the server, press F5. Or from the command line:
+
+```powershell
+sqlcmd -S MYSERVER -E -i .\01-blocking\head-blocker.sql
+```
+
+**3. Run a PowerShell script**
+
+```powershell
+Get-ChildItem -Recurse -Filter *.ps1 | Unblock-File   # only needed if you downloaded the ZIP
+.\05-server-resources\Get-ServerHealth.ps1 -ComputerName MYSERVER
+```
+
+If PowerShell refuses to run scripts, allow them for your user once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+**Tip:** in SSMS, save the T-SQL scripts as templates or snippets so they're one click away during an incident.
+
 ## Author
 
 Paul Muchiri, Senior Technical Engineer and Database Engineer: SQL Server and Oracle in production banking systems, moving into database reliability and DevOps.
