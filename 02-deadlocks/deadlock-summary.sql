@@ -23,7 +23,7 @@ DECLARE @session_name   sysname = N'toolkit_deadlocks',
         @days_back      int     = 7,
         @detail_last_n  int     = 5;     -- result 3 shows only the newest N deadlocks
 
-DROP TABLE IF EXISTS #deadlocks, #processes, #waits;
+DROP TABLE IF EXISTS #deadlocks, #processes, #edges;
 
 /* 1. Find the session's files from its running file target. */
 DECLARE @current_file nvarchar(260), @pattern nvarchar(260);
@@ -80,7 +80,7 @@ SELECT
     spid            = p.n.value('@spid', 'int'),
     deadlock_priority = p.n.value('@priority', 'int'),
     database_name   = DB_NAME(p.n.value('@currentdb', 'int')),
-    lock_mode       = p.n.value('@lockMode', 'varchar(10)'),
+    wait_resource   = p.n.value('@waitresource', 'nvarchar(400)'),   -- e.g. KEY: 2:72057594046447616 (8194443284a0)
     isolation_level = p.n.value('@isolationlevel', 'varchar(50)'),
     wait_time_ms    = p.n.value('@waittime', 'int'),
     tran_count      = p.n.value('@trancount', 'int'),
@@ -94,17 +94,21 @@ INTO #processes
 FROM #deadlocks AS d
 CROSS APPLY d.deadlock_xml.nodes('deadlock/process-list/process') AS p(n);
 
-/* 4. What each process was waiting for when the deadlock happened. */
+/* 4. The lock edges: for each locked resource, who owns it and who is waiting for it.
+      Each row is one arrow pair in the deadlock graph: owner holds, waiter wants. */
 SELECT
     d.deadlock_id,
-    process_id    = w.n.value('@id', 'varchar(50)'),
     resource_type = r.n.value('local-name(.)', 'sysname'),       -- keylock, pagelock, objectlock, ...
     object_name   = r.n.value('@objectname', 'nvarchar(400)'),
     index_name    = r.n.value('@indexname', 'nvarchar(400)'),
-    waiting_for   = w.n.value('@mode', 'varchar(10)')
-INTO #waits
+    owner_id      = o.n.value('@id', 'varchar(50)'),
+    owner_mode    = o.n.value('@mode', 'varchar(10)'),
+    waiter_id     = w.n.value('@id', 'varchar(50)'),
+    waiter_mode   = w.n.value('@mode', 'varchar(10)')
+INTO #edges
 FROM #deadlocks AS d
 CROSS APPLY d.deadlock_xml.nodes('deadlock/resource-list/*') AS r(n)
+CROSS APPLY r.n.nodes('owner-list/owner') AS o(n)
 CROSS APPLY r.n.nodes('waiter-list/waiter') AS w(n);
 
 /* Result 1: how many, and when. */
@@ -115,34 +119,54 @@ FROM #deadlocks
 GROUP BY DATEADD(HOUR, DATEDIFF(HOUR, 0, deadlock_time), 0)
 ORDER BY deadlock_hour;
 
-/* Result 2: on what. The objects and indexes at the centre of most deadlocks. */
+/* Result 2: on what. The objects and indexes at the centre of most deadlocks,
+   and which lock modes clash there (held vs wanted). */
+WITH e AS
+(
+    SELECT
+        e.*,
+        d.deadlock_time,
+        clash = e.owner_mode + ' held vs ' + e.waiter_mode + ' wanted'
+    FROM #edges AS e
+    JOIN #deadlocks AS d
+      ON d.deadlock_id = e.deadlock_id
+)
 SELECT
-    w.object_name,
-    w.index_name,
-    w.resource_type,
-    deadlocks       = COUNT(DISTINCT w.deadlock_id),
-    first_seen      = MIN(d.deadlock_time),
-    last_seen       = MAX(d.deadlock_time),
-    lock_modes_seen = STRING_AGG(w.waiting_for, ',') WITHIN GROUP (ORDER BY w.waiting_for)
-FROM #waits AS w
-JOIN #deadlocks AS d
-  ON d.deadlock_id = w.deadlock_id
-GROUP BY w.object_name, w.index_name, w.resource_type
+    e.object_name,
+    e.index_name,
+    e.resource_type,
+    deadlocks     = COUNT(DISTINCT e.deadlock_id),
+    first_seen    = MIN(e.deadlock_time),
+    last_seen     = MAX(e.deadlock_time),
+    lock_clashes  = (SELECT STRING_AGG(x.clash, ', ')
+                     FROM (SELECT DISTINCT e2.clash
+                           FROM e AS e2
+                           WHERE e2.resource_type = e.resource_type
+                             AND ISNULL(e2.object_name, '') = ISNULL(e.object_name, '')
+                             AND ISNULL(e2.index_name, '')  = ISNULL(e.index_name, '')) AS x)
+FROM e
+GROUP BY e.object_name, e.index_name, e.resource_type
 ORDER BY deadlocks DESC;
 
-/* Result 3: detail. One row per session in the newest @detail_last_n deadlocks. */
+/* Result 3: detail. One row per session in the newest @detail_last_n deadlocks.
+   Read each row as: this session HOLDS a lock that BLOCKS another session,
+   and WANTS a lock that another session holds. Together the rows form the loop. */
 SELECT
     p.deadlock_id,
     p.deadlock_time,
-    victim = CASE p.is_victim WHEN 1 THEN 'VICTIM' ELSE '' END,
+    victim          = CASE p.is_victim WHEN 1 THEN 'VICTIM' ELSE '' END,
     p.spid,
     p.deadlock_priority,
+    holds           = held.owner_mode,
+    holds_resource  = held_by_waiter.wait_resource,   -- the row this session has locked
+    blocks_spid     = held_by_waiter.spid,
+    wants           = wanted.waiter_mode,
+    wants_resource  = p.wait_resource,                -- the row this session is waiting for
+    wanted_from_spid = wanted_owner.spid,
+    object_name     = COALESCE(wanted.object_name, held.object_name),
+    index_name      = COALESCE(wanted.index_name, held.index_name),
+    resource_type   = COALESCE(wanted.resource_type, held.resource_type),
     p.database_name,
-    w.object_name,
-    w.index_name,
-    w.resource_type,
-    p.lock_mode,
-    w.waiting_for,
     p.isolation_level,
     p.wait_time_ms,
     p.tran_count,
@@ -156,8 +180,13 @@ SELECT
 FROM #processes AS p
 JOIN #deadlocks AS d
   ON d.deadlock_id = p.deadlock_id
-LEFT JOIN #waits AS w
-  ON w.deadlock_id = p.deadlock_id
- AND w.process_id  = p.process_id
+OUTER APPLY (SELECT TOP (1) e.* FROM #edges AS e
+             WHERE e.deadlock_id = p.deadlock_id AND e.owner_id = p.process_id) AS held
+OUTER APPLY (SELECT TOP (1) x.spid, x.wait_resource FROM #processes AS x
+             WHERE x.deadlock_id = p.deadlock_id AND x.process_id = held.waiter_id) AS held_by_waiter
+OUTER APPLY (SELECT TOP (1) e.* FROM #edges AS e
+             WHERE e.deadlock_id = p.deadlock_id AND e.waiter_id = p.process_id) AS wanted
+OUTER APPLY (SELECT TOP (1) x.spid FROM #processes AS x
+             WHERE x.deadlock_id = p.deadlock_id AND x.process_id = wanted.owner_id) AS wanted_owner
 WHERE p.deadlock_id > (SELECT MAX(deadlock_id) FROM #deadlocks) - @detail_last_n
 ORDER BY p.deadlock_id DESC, p.is_victim DESC, p.spid;

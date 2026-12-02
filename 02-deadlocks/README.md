@@ -17,7 +17,7 @@ SQL Server's built-in `system_health` session already records deadlocks, and `de
 
 **1. How many, and when:** deadlocks per hour. A spike at the same hour every day points to a batch job or end-of-day process.
 
-**2. On what:** the objects and indexes at the centre of the most deadlocks. Usually one or two tables account for most of them, and that's where to start.
+**2. On what:** the objects and indexes at the centre of the most deadlocks, and which lock modes clash there (for example `X held vs X wanted`: two writers; `X held vs S wanted`: a writer and a reader). Usually one or two tables account for most of them, and that's where to start.
 
 **3. Detail:** one row per session in the newest deadlocks (`@detail_last_n`, default 5):
 
@@ -25,8 +25,9 @@ SQL Server's built-in `system_health` session already records deadlocks, and `de
 |---|---|
 | `victim` | The session SQL Server killed (error 1205). The application got an error and its transaction was rolled back |
 | `deadlock_priority` | Set with `SET DEADLOCK_PRIORITY` (LOW = -5, NORMAL = 0, HIGH = 5). The lowest priority is always the victim. With equal priorities, the session cheapest to roll back loses; if that's equal too, either side can lose |
-| `object_name`, `index_name`, `resource_type` | What this session was waiting for: `keylock` is a row in an index, `pagelock` a page, `objectlock` a whole table |
-| `lock_mode`, `waiting_for` | `X` is exclusive (write), `S` shared (read), `U` update. `S` against `X` usually means a reader and a writer |
+| `holds`, `holds_resource`, `blocks_spid` | The lock this session already **held**, on which row, and which session it was blocking |
+| `wants`, `wants_resource`, `wanted_from_spid` | The lock it was **waiting for**, on which row, and who held it. Follow holds, then wants, across the rows of one deadlock and you get the loop from the graph |
+| `object_name`, `index_name`, `resource_type` | The table and index: `keylock` is a row in an index, `pagelock` a page, `objectlock` a whole table. Lock modes: `X` exclusive (write), `S` shared (read), `U` update |
 | `isolation_level` | `serializable` holds range locks and deadlocks far more often. Some drivers and ORMs set it without you knowing |
 | `procedure_name`, `statement_text`, `input_buffer` | Which code. `adhoc` means it wasn't a stored procedure |
 | `deadlock_xml` | The full deadlock graph. In SSMS, click it and save it as `.xdl` to see the picture |
@@ -74,7 +75,18 @@ object_name                    index_name           resource_type deadlocks firs
 tempdb.dbo.##toolkit_deadlock  PK_toolkit_deadlock  keylock       3         2026-12-01 16:47:38.797 2026-12-01 16:47:53.799 X,X,X,X,X,X
 ```
 
-Result 3, detail of one deadlock:
+Result 3, detail of one deadlock (the demo with `SET DEADLOCK_PRIORITY HIGH` on session A):
+
+```text
+deadlock_id victim spid deadlock_priority holds holds_resource                   blocks_spid wants wants_resource                   wanted_from_spid index_name
+----------- ------ ---- ----------------- ----- -------------------------------- ----------- ----- -------------------------------- ---------------- -------------------
+8           VICTIM 72   0                 X     KEY: 2:6485183467064066048 (61a06abd401c) 71 X     KEY: 2:6485183467064066048 (8194443284a0) 71   PK_toolkit_deadlock
+8                  71   5                 X     KEY: 2:6485183467064066048 (8194443284a0) 72 X     KEY: 2:6485183467064066048 (61a06abd401c) 72   PK_toolkit_deadlock
+```
+
+The hash in brackets identifies the row. On a real table you can find it with `SELECT * FROM dbo.SomeTable WITH (NOLOCK) WHERE %%lockres%% = '(61a06abd401c)';`
+
+Same deadlock, other columns:
 
 ```text
 deadlock_id deadlock_time           victim spid object_name                   index_name          resource_type lock_mode waiting_for isolation_level    procedure_name input_buffer
