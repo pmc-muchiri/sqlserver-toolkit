@@ -70,9 +70,9 @@ deadlock_hour            deadlocks
 Result 2, on what:
 
 ```text
-object_name                    index_name           resource_type deadlocks first_seen              last_seen               lock_modes_seen
------------------------------- -------------------- ------------- --------- ----------------------- ----------------------- ---------------
-tempdb.dbo.##toolkit_deadlock  PK_toolkit_deadlock  keylock       3         2026-12-01 16:47:38.797 2026-12-01 16:47:53.799 X,X,X,X,X,X
+object_name                    index_name           resource_type deadlocks first_seen              last_seen               lock_clashes
+------------------------------ -------------------- ------------- --------- ----------------------- ----------------------- ------------------
+tempdb.dbo.##toolkit_deadlock  PK_toolkit_deadlock  keylock       3         2026-12-01 16:47:38.797 2026-12-01 16:47:53.799 X held vs X wanted
 ```
 
 Result 3, detail of one deadlock (the demo with `SET DEADLOCK_PRIORITY HIGH` on session A):
@@ -89,10 +89,10 @@ The hash in brackets identifies the row. On a real table you can find it with `S
 Same deadlock, other columns:
 
 ```text
-deadlock_id deadlock_time           victim spid object_name                   index_name          resource_type lock_mode waiting_for isolation_level    procedure_name input_buffer
------------ ----------------------- ------ ---- ----------------------------- ------------------- ------------- --------- ----------- ------------------ -------------- ---------------------------------------------
-3           2026-12-01 16:47:53.799 VICTIM 72   tempdb.dbo.##toolkit_deadlock PK_toolkit_deadlock keylock       X         X           read committed (2) adhoc          BEGIN TRAN; UPDATE ... WHERE id = 1; ... id = 2
-3           2026-12-01 16:47:53.799        73   tempdb.dbo.##toolkit_deadlock PK_toolkit_deadlock keylock       X         X           read committed (2) adhoc          BEGIN TRAN; UPDATE ... WHERE id = 2; ... id = 1
+deadlock_id victim spid isolation_level    procedure_name input_buffer
+----------- ------ ---- ------------------ -------------- ---------------------------------------------------------
+8           VICTIM 72   read committed (2) adhoc          BEGIN TRAN; UPDATE ... WHERE id = 2; ... WHERE id = 1;
+8                  71   read committed (2) adhoc          SET DEADLOCK_PRIORITY HIGH; ... WHERE id = 1; ... id = 2
 ```
 
 **Reading it:** both sessions held an exclusive key lock on one row of the same index and wanted the other's row. Session 72 updates row 1 then row 2; session 73 updates row 2 then row 1. That's the opposite-order pattern: changing either one to the same order as the other ends these deadlocks.
