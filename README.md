@@ -1,0 +1,36 @@
+# sqlserver-toolkit
+
+Diagnostic scripts I use when a SQL Server is slow, blocked or misbehaving: T-SQL for what's happening inside the database, PowerShell for the server around it.
+
+Each folder has its own script, a README explaining how it works and how to read the output, sample output, and where possible a demo that reproduces the problem on a test instance.
+
+## Scripts
+
+| Folder | Answers | Status |
+|---|---|---|
+| [01-blocking](01-blocking/) | Who is blocking everyone, and what are they doing? | Done |
+| 02-deadlocks | Which queries deadlock, how often, and on what? (Extended Events capture plus summary) | Planned |
+| 03-index-stats | Which indexes are fragmented, missing or unused, and which statistics are stale? | Planned |
+| 04-query-store | What are the top queries by CPU, duration and reads, and did a plan change? | Planned |
+| 05-server-resources | Is it the server? CPU by process, memory, disk space and latency, services (PowerShell) | Planned |
+| 06-dbatools | A routine DBA task done in one command with dbatools | Planned |
+
+## Rules for every script
+
+- **Read-only unless the name says otherwise.** Diagnostics must be safe to run on a struggling production server.
+- **Tested** on SQL Server 2019 Developer Edition; written for SQL Server 2016 and later.
+- **No real data.** Sample output comes from demos on a lab instance with dummy data.
+
+## Requirements
+
+- SQL Server 2016 or later, or Azure SQL Managed Instance
+- `VIEW SERVER STATE` permission (`VIEW SERVER PERFORMANCE STATE` on SQL Server 2022)
+- `sqlcmd`, SSMS or Azure Data Studio to run the T-SQL; PowerShell 5.1 or 7 for the demos and server checks
+
+## Author
+
+Paul Muchiri, Senior Technical Engineer and Database Engineer: SQL Server and Oracle in production banking systems, moving into database reliability and DevOps.
+
+## Licence
+
+[MIT](LICENSE)
