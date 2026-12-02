@@ -58,7 +58,7 @@ If PowerShell refuses to run scripts, allow them for your user once: `Set-Execut
 
 ## Author
 
-Paul Muchiri, Senior Technical Engineer and Database Engineer: SQL Server and Oracle in production banking systems, moving into database reliability and DevOps.
+Paul Muchiri, Senior Technical and Database Engineer: SQL Server and Oracle in production banking systems, moving into database reliability and DevOps.
 
 ## Licence
 
