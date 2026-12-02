@@ -19,11 +19,12 @@ SQL Server's built-in `system_health` session already records deadlocks, and `de
 
 **2. On what:** the objects and indexes at the centre of the most deadlocks. Usually one or two tables account for most of them, and that's where to start.
 
-**3. Detail:** one row per session in each deadlock:
+**3. Detail:** one row per session in the newest deadlocks (`@detail_last_n`, default 5):
 
 | Column | Meaning |
 |---|---|
 | `victim` | The session SQL Server killed (error 1205). The application got an error and its transaction was rolled back |
+| `deadlock_priority` | Set with `SET DEADLOCK_PRIORITY` (LOW = -5, NORMAL = 0, HIGH = 5). The lowest priority is always the victim. With equal priorities, the session cheapest to roll back loses; if that's equal too, either side can lose |
 | `object_name`, `index_name`, `resource_type` | What this session was waiting for: `keylock` is a row in an index, `pagelock` a page, `objectlock` a whole table |
 | `lock_mode`, `waiting_for` | `X` is exclusive (write), `S` shared (read), `U` update. `S` against `X` usually means a reader and a writer |
 | `isolation_level` | `serializable` holds range locks and deadlocks far more often. Some drivers and ORMs set it without you knowing |

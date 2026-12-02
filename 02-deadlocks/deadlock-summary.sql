@@ -4,7 +4,7 @@
     Reads deadlocks from an Extended Events session's files and answers:
       1. How many, and when?          (per day and hour)
       2. On what?                      (the objects and indexes that keep deadlocking)
-      3. Who and what exactly?         (one row per session in each deadlock, victim marked)
+      3. Who and what exactly?         (one row per session in the newest deadlocks, victim marked)
 
     Read-only. Reads the .xel files; it doesn't touch user databases.
 
@@ -19,8 +19,9 @@ SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;   -- sqlcmd turns this off; XML methods need it
 SET ANSI_NULLS ON;
 
-DECLARE @session_name sysname = N'toolkit_deadlocks',
-        @days_back    int     = 7;
+DECLARE @session_name   sysname = N'toolkit_deadlocks',
+        @days_back      int     = 7,
+        @detail_last_n  int     = 5;     -- result 3 shows only the newest N deadlocks
 
 DROP TABLE IF EXISTS #deadlocks, #processes, #waits;
 
@@ -77,6 +78,7 @@ SELECT
                                 = d.deadlock_xml.value('(deadlock/victim-list/victimProcess/@id)[1]', 'varchar(50)')
                            THEN 1 ELSE 0 END,
     spid            = p.n.value('@spid', 'int'),
+    deadlock_priority = p.n.value('@priority', 'int'),
     database_name   = DB_NAME(p.n.value('@currentdb', 'int')),
     lock_mode       = p.n.value('@lockMode', 'varchar(10)'),
     isolation_level = p.n.value('@isolationlevel', 'varchar(50)'),
@@ -128,12 +130,13 @@ JOIN #deadlocks AS d
 GROUP BY w.object_name, w.index_name, w.resource_type
 ORDER BY deadlocks DESC;
 
-/* Result 3: detail. One row per session in each deadlock, newest first. */
+/* Result 3: detail. One row per session in the newest @detail_last_n deadlocks. */
 SELECT
     p.deadlock_id,
     p.deadlock_time,
     victim = CASE p.is_victim WHEN 1 THEN 'VICTIM' ELSE '' END,
     p.spid,
+    p.deadlock_priority,
     p.database_name,
     w.object_name,
     w.index_name,
@@ -156,4 +159,5 @@ JOIN #deadlocks AS d
 LEFT JOIN #waits AS w
   ON w.deadlock_id = p.deadlock_id
  AND w.process_id  = p.process_id
+WHERE p.deadlock_id > (SELECT MAX(deadlock_id) FROM #deadlocks) - @detail_last_n
 ORDER BY p.deadlock_id DESC, p.is_victim DESC, p.spid;
