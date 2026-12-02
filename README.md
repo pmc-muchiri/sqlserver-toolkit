@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.png" alt="SQL Server Toolkit: practical T-SQL and PowerShell diagnostics for slow, blocked or misbehaving SQL Server instances. By Paul Muchiri, Senior Technical and Database Engineer" width="100%">
+</p>
+
 # sqlserver-toolkit
 
 Diagnostic scripts I use when a SQL Server is slow, blocked or misbehaving: T-SQL for what's happening inside the database, PowerShell for the server around it.
