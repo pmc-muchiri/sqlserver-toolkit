@@ -12,7 +12,7 @@ Each folder has its own script, a README explaining how it works and how to read
 | [02-deadlocks](02-deadlocks/) | Which queries deadlock, how often, and on what? (Extended Events capture plus summary) | Done |
 | 03-index-stats | Which indexes are fragmented, missing or unused, and which statistics are stale? | Planned |
 | 04-query-store | What are the top queries by CPU, duration and reads, and did a plan change? | Planned |
-| 05-server-resources | Is it the server? CPU by process, memory, disk space and latency, services (PowerShell) | Planned |
+| [05-server-resources](05-server-resources/) | Is it the server? CPU by process, memory, disk space and latency, SQL services (PowerShell, with exit codes and JSON for automation) | Done |
 | 06-dbatools | A routine DBA task done in one command with dbatools | Planned |
 
 ## Rules for every script
